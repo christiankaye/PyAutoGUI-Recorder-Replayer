@@ -1,14 +1,15 @@
 # 🖱️ Mouse Recorder & Replayer
 
-Record and replay repetitive GUI tasks with Python.
+Record and replay repetitive tasks with Python. 
 
 ## How It Works
 
 - **Record** mouse and keyboard events using [`pynput`](https://pypi.org/project/pynput/) (background listener)
 - **Replay** captured actions using [`PyAutoGUI`](https://pyautogui.readthedocs.io/)
 - Actions (clicks, coordinates, keystrokes, mouse drags) are saved to a JSON file, then read back to replicate them on demand.
+- **Safety** Drag mouse to upper right corner any time during playback to immediately stop the player.
 - Uses Python & Tkinter, Python's built-in GUI library.
-- **Optional** Use Thonny for a GUI experience.
+- **Optional** - Use Thonny for a full GUI experience.
 
 ---
 
@@ -22,9 +23,10 @@ Record and replay repetitive GUI tasks with Python.
 ---
 ## Quick Start
 
+
 ### 1. Record a Test
 
-```bash
+```bash / powershell / cmd
 python recorder.py recorded_actions.json
 ```
 Press **F9** to pause and resume recording. (Helpful when switching windows, looking for addresses, etc.)
