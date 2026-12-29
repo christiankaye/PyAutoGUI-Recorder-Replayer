@@ -21,11 +21,14 @@ Record and replay repetitive tasks with Python.
 - **Safety** Drag mouse to upper right corner any time during playback to immediately stop the player.
 - **Editable Output** — JSON files are human-readable; hand-edit them to insert whole words, natural phrases, or adjust timing.
 ---
-## Quick Start
+# Quick Start: Mouse Recorder & Replayer
 
--Download the zip file
+### Obtain the Project
+```bash
+git clone https://github.com/christiankaye/PyAutoGUI-Recorder-Replayer.git
+cd Mouse-Recorder-&-Replayer
 
-### 1. Record a Test
+### Record a Test
 
 ```bash / powershell / command prompt
 python recorder.py recorded_actions.json
@@ -33,12 +36,11 @@ python recorder.py recorded_actions.json
 Press **F9** to pause and resume recording. (Helpful when switching windows, looking for addresses, etc.)
 Perform your actions. Press **F10** when done to save `recorded_actions.json`.
 
-### 2. Replay That Test
+### Replay Your Test
 
 ```bash
 python replayer.py test_login.json
 ```
-
 Play back at **2× speed**:
 
 ```bash
