@@ -6,8 +6,9 @@ Record and replay repetitive GUI tasks with Python.
 
 - **Record** mouse and keyboard events using [`pynput`](https://pypi.org/project/pynput/) (background listener)
 - **Replay** captured actions using [`PyAutoGUI`](https://pyautogui.readthedocs.io/)
-- Actions (clicks, coordinates, keystrokes, mouse drags) are saved to a timestamped JSON file, then read back to replicate them on demand.
+- Actions (clicks, coordinates, keystrokes, mouse drags) are saved to a JSON file, then read back to replicate them on demand.
 - Uses Python & Tkinter, Python's built-in GUI library.
+- **Optional** Use Thonny for a GUI experience.
 
 ---
 
@@ -15,19 +16,19 @@ Record and replay repetitive GUI tasks with Python.
 
 - **Pause/Resume Recording** — Press `F9` to pause recording; press `F9` again to resume.
 - **3-Second Startup Delay** — Both the recorder and replayer give you 3 seconds to switch to the target window before recording or replaying begins. 
-- **F7 to Save** — Press the `F7` at any time during recording to stop and save your JSON file. Easily change 'F7' hotkey.
+- **F7 to Save** — Press the `F10` at any time during recording to stop and save your JSON file. Easily change 'F10' hotkey.
 - **Customizable Speed** — Replay at (default) double speed (or any multiplier) with the `--speed` flag.
-- **Editable Output** — JSON files are human-readable; hand-edit them to insert whole words, natural phrases, or adjust timings.
+- **Editable Output** — JSON files are human-readable; hand-edit them to insert whole words, natural phrases, or adjust timing.
 ---
 ## Quick Start
 
 ### 1. Record a Test
 
 ```bash
-python recorder.py test_run.json
+python recorder.py recorded_actions.json
 ```
 Press **F9** to pause and resume recording. (Helpful when switching windows, looking for addresses, etc.)
-Perform your actions. Press **F7** when done to save `test_run.json`.
+Perform your actions. Press **F10** when done to save `recorded_actions.json`.
 
 ### 2. Replay That Test
 
@@ -48,8 +49,8 @@ python replayer.py test_login.json --speed 2
 |-----|-------------|
 | 🎯 **Window setup** | After starting the script, quickly switch to the application you want to automate. |
 | ✏️ **Edit recordings** | Open the generated `.json` file in any text editor to tweak keystrokes or insert pauses. |
-| 🖥️ **No GUI?** | Open the scripts in [Thonny](https://thonny.org/) or any Python IDE for a very good graphical run/debug experience. |
-|🌍 **Real World Use** |	I use this tool to fill in my vehicle mileage on SAP / Concur.
+| 🖥️ **Need a GUI?** | Open the scripts in [Thonny](https://thonny.org/) or any Python IDE for a very good graphical run/debug experience. |
+|🌍 **Real World Use** |	I use this tool to fill in my vehicle mileage and reimbursement requests online (SAP website).
 ---
 ## Credits
 
