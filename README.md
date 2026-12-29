@@ -7,7 +7,6 @@ Record and replay repetitive tasks with Python.
 - **Record** mouse and keyboard events using [`pynput`](https://pypi.org/project/pynput/) (background listener)
 - **Replay** captured actions using [`PyAutoGUI`](https://pyautogui.readthedocs.io/)
 - Actions (clicks, coordinates, keystrokes, mouse drags) are saved to a JSON file, then read back to replicate them on demand.
-- **Safety** Drag mouse to upper right corner any time during playback to immediately stop the player.
 - Uses Python & Tkinter, Python's built-in GUI library.
 - **Optional** - Use Thonny for a full GUI experience.
 
@@ -16,17 +15,19 @@ Record and replay repetitive tasks with Python.
 ## Features
 
 - **Pause/Resume Recording** — Press `F9` to pause recording; press `F9` again to resume.
-- **3-Second Startup Delay** — Both the recorder and replayer give you 3 seconds to switch to the target window before recording or replaying begins. 
-- **F7 to Save** — Press the `F10` at any time during recording to stop and save your JSON file. Easily change 'F10' hotkey.
+- **3-Second Startup Delay** — Both the recorder and replayer give you 3 seconds to switch to the target window before recording or replaying begins.
+- **F10 to Save** — Press the `F10` at any time during recording to stop and save your JSON file. Easily change 'F10' hotkey.
 - **Customizable Speed** — Replay at (default) double speed (or any multiplier) with the `--speed` flag.
+- **Safety** Drag mouse to upper right corner any time during playback to immediately stop the player.
 - **Editable Output** — JSON files are human-readable; hand-edit them to insert whole words, natural phrases, or adjust timing.
 ---
 ## Quick Start
 
+-Download the zip file
 
 ### 1. Record a Test
 
-```bash / powershell / cmd
+```bash / powershell / command prompt
 python recorder.py recorded_actions.json
 ```
 Press **F9** to pause and resume recording. (Helpful when switching windows, looking for addresses, etc.)
