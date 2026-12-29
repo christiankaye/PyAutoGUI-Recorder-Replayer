@@ -2,7 +2,6 @@
 import json
 import queue
 import threading
-import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -11,6 +10,110 @@ from pynput import keyboard, mouse
 
 
 DRAG_THRESHOLD = 5
+
+
+def key_name(key):
+    """Return the name saved for a pynput key, such as 'a' or 'Key.enter'."""
+    character = getattr(key, 'char', None)
+    if character is None:
+        return str(key)
+    if len(character) == 1 and 1 <= ord(character) <= 26:
+        # With Ctrl held, pynput reports letters as control characters
+        # ('\x01' for Ctrl+A); save the letter instead.
+        return chr(ord(character) + 96)
+    return character
+
+
+SHIFT_KEYS = {'Key.shift', 'Key.shift_l', 'Key.shift_r'}
+MODIFIER_KEYS = SHIFT_KEYS | {
+    'Key.ctrl', 'Key.ctrl_l', 'Key.ctrl_r',
+    'Key.alt', 'Key.alt_l', 'Key.alt_r', 'Key.alt_gr',
+    'Key.cmd', 'Key.cmd_l', 'Key.cmd_r',
+}
+
+
+def friendly_key(name):
+    """Turn a pynput key name into the pyautogui name, such as 'Key.ctrl_l' -> 'ctrl'."""
+    if not name.startswith('Key.'):
+        return name
+    name = name[len('Key.'):]
+    if name.endswith('_l'):
+        name = name[:-2]
+    elif name.endswith('_r'):
+        name = name[:-2] + 'right'
+    name = name.replace('_', '')
+    return {
+        'cmd': 'win', 'cmdright': 'win', 'altgr': 'altright', 'menu': 'apps',
+        'medianext': 'nexttrack', 'mediaprevious': 'prevtrack',
+        'mediaplaypause': 'playpause', 'mediastop': 'stop',
+        'mediavolumeup': 'volumeup', 'mediavolumedown': 'volumedown',
+        'mediavolumemute': 'volumemute',
+    }.get(name, name)
+
+
+def merge_key_events(actions):
+    """Combine key presses and releases into 'type' and 'hotkey' actions.
+
+    Plain characters (including Shift for capitals and symbols) become 'type'
+    text. Other keys, and keys pressed with Ctrl, Alt, or Win, become 'hotkey'
+    actions. While a modifier is held across a click or drag, the exact
+    key_press and key_release events are kept so the combination still replays.
+    """
+    merged = []
+    text = []
+    held = []        # Modifiers currently held, in the order they were pressed.
+    used = set()     # Held modifiers already saved as part of a hotkey.
+    raw = set()      # Keys whose press was saved as a key_press action.
+
+    def flush_text():
+        if text:
+            merged.append({'type': 'type', 'text': ''.join(text)})
+            text.clear()
+
+    for action in actions:
+        kind = action['type']
+        if kind not in ('key_press', 'key_release'):
+            flush_text()
+            for name in held:
+                if name not in raw:
+                    merged.append({'type': 'key_press', 'key': friendly_key(name)})
+                    raw.add(name)
+            merged.append(action)
+            continue
+
+        name = action['key']
+        if kind == 'key_press':
+            if name in MODIFIER_KEYS:
+                if name not in held:
+                    held.append(name)
+            elif raw:
+                flush_text()
+                merged.append({'type': 'key_press', 'key': friendly_key(name)})
+                raw.add(name)
+            elif (len(name) == 1 and name.isprintable() and
+                  all(modifier in SHIFT_KEYS for modifier in held)):
+                text.append(name)
+            else:
+                flush_text()
+                keys = [friendly_key(modifier) for modifier in held] + [friendly_key(name)]
+                merged.append({'type': 'hotkey', 'keys': keys})
+                used.update(held)
+        else:
+            if name in raw:
+                flush_text()
+                merged.append({'type': 'key_release', 'key': friendly_key(name)})
+                raw.discard(name)
+            elif name in held and name not in used and name not in SHIFT_KEYS:
+                # A modifier pressed and released alone, such as the Win key.
+                flush_text()
+                merged.append({'type': 'hotkey', 'keys': [friendly_key(name)]})
+            if name in held:
+                held.remove(name)
+                used.discard(name)
+            # Releases of other keys are covered by the saved press.
+
+    flush_text()
+    return merged
 
 
 class RecorderGui:
@@ -50,7 +153,7 @@ class RecorderGui:
             row=1, column=0, columnspan=3, sticky='w', pady=(12, 0)
         )
 
-        instructions = 'F7: stop and save    F9: pause or resume'
+        instructions = 'F10: stop and save    F9: pause or resume'
         ttk.Label(main, text=instructions).grid(
             row=2, column=0, columnspan=3, sticky='w', pady=(4, 0)
         )
@@ -148,7 +251,7 @@ class RecorderGui:
         )
         self.mouse_listener.start()
         self.keyboard_listener.start()
-        self.status.set('Recording... press F7 to stop and save, or F9 to pause.')
+        self.status.set('Recording... press F10 to stop and save, or F9 to pause.')
 
     def is_gui_coordinate(self, x, y):
         left, top, right, bottom = self.gui_bounds
@@ -168,13 +271,13 @@ class RecorderGui:
                 self.press_state = {
                     'x': x,
                     'y': y,
-                    'button': str(button),
+                    'button': button.name,
                 }
                 return
 
             start_x = self.press_state.get('x', x)
             start_y = self.press_state.get('y', y)
-            button_name = self.press_state.get('button', str(button))
+            button_name = self.press_state.get('button', button.name)
             self.press_state = {}
             moved = (
                 abs(x - start_x) > DRAG_THRESHOLD or
@@ -188,7 +291,6 @@ class RecorderGui:
                     'x2': x,
                     'y2': y,
                     'button': button_name,
-                    'time': time.time(),
                 }
             else:
                 action = {
@@ -196,12 +298,11 @@ class RecorderGui:
                     'x': x,
                     'y': y,
                     'button': button_name,
-                    'time': time.time(),
                 }
             self.recorded_actions.append(action)
 
     def on_press(self, key):
-        if key == keyboard.Key.f7:
+        if key == keyboard.Key.f10:
             self.request_stop_from_listener()
             return False
 
@@ -219,27 +320,23 @@ class RecorderGui:
         with self.state_lock:
             if not self.recording or self.paused:
                 return
-            character = getattr(key, 'char', None)
-            key_value = character if character is not None else str(key)
+            key_value = key_name(key)
             self.recorded_actions.append({
                 'type': 'key_press',
                 'key': key_value,
-                'time': time.time(),
             })
 
     def on_release(self, key):
-        if key in (keyboard.Key.f7, keyboard.Key.f9):
+        if key in (keyboard.Key.f10, keyboard.Key.f9):
             return
 
         with self.state_lock:
             if not self.recording or self.paused:
                 return
-            character = getattr(key, 'char', None)
-            key_value = character if character is not None else str(key)
+            key_value = key_name(key)
             self.recorded_actions.append({
                 'type': 'key_release',
                 'key': key_value,
-                'time': time.time(),
             })
 
     def request_stop_from_listener(self):
@@ -261,7 +358,7 @@ class RecorderGui:
         with self.state_lock:
             was_recording = self.recording
             self.recording = False
-            actions = list(self.recorded_actions)
+            actions = merge_key_events(self.recorded_actions)
 
         if not was_recording and self.keyboard_listener is None:
             return True
@@ -276,7 +373,9 @@ class RecorderGui:
         try:
             save_path = self.validated_save_path()
             with open(save_path, 'w', encoding='utf-8') as file:
-                json.dump(actions, file, indent=4)
+                # One action per line, so steps are easy to find, reorder, or delete.
+                lines = [json.dumps(action, ensure_ascii=False) for action in actions]
+                file.write('[\n    ' + ',\n    '.join(lines) + '\n]\n')
         except (OSError, ValueError) as error:
             self.status.set('Recording stopped, but the file could not be saved.')
             self.set_active(False)

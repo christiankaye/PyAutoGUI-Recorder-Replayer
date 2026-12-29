@@ -1,5 +1,6 @@
 # replayer.py
 import argparse
+import ctypes
 import json
 import math
 import platform
@@ -70,6 +71,7 @@ REQUIRED_FIELDS = {
     'drag': ('x1', 'y1', 'x2', 'y2', 'button'),
     'key_press': ('key',),
     'key_release': ('key',),
+    'hotkey': ('keys',),
     'comment': (),
 }
 
@@ -107,11 +109,6 @@ def load_actions(file_path):
         if missing:
             raise ValueError(f"Action {index} is missing: {', '.join(missing)}.")
 
-        if ('time' in action and
-                (not isinstance(action['time'], (int, float)) or
-                 not math.isfinite(action['time']))):
-            raise ValueError(f"Action {index} has a non-numeric 'time' value.")
-
         if action_type in ('wait', 'type'):
             field = 'seconds' if action_type == 'wait' else 'interval'
             value = action.get(field, 0.0)
@@ -132,6 +129,12 @@ def load_actions(file_path):
             if not isinstance(action['key'], str) or not action['key']:
                 raise ValueError(f'Action {index} has an invalid key value.')
 
+        if action_type == 'hotkey':
+            keys = action['keys']
+            if (not isinstance(keys, list) or not keys or
+                    any(not isinstance(key, str) or not key for key in keys)):
+                raise ValueError(f"Action {index} needs 'keys' to be a list of key names.")
+
         if action_type == 'type' and not isinstance(action['text'], str):
             raise ValueError(f'Action {index} has a non-text value for typing.')
 
@@ -149,6 +152,8 @@ def action_description(action):
         return f"Press {action['key']}"
     if action_type == 'key_release':
         return f"Release {action['key']}"
+    if action_type == 'hotkey':
+        return f"Press {'+'.join(action['keys'])}"
     if action_type == 'type':
         return f"Type {action['text']!r}"
     if action_type == 'wait':
@@ -171,6 +176,27 @@ def interruptible_wait(seconds, stop_event):
             return True
 
 
+def send_key(key, press):
+    """Press or release one key saved by the recorder."""
+    if len(key) == 1 and 1 <= ord(key) <= 26:
+        # pynput saves Ctrl+A to Ctrl+Z as control characters
+        # ('\x01' to '\x1a'); turn them back into letters.
+        key = chr(ord(key) + 96)
+    if (platform.system() == 'Windows' and key.startswith('<') and
+            key.endswith('>') and key[1:-1].isdigit()):
+        # pynput saves some keys, such as "-" pressed with Ctrl, as a
+        # virtual-key code like "<189>". pyautogui ignores these names,
+        # so send the virtual-key code directly.
+        key_up_flag = 0 if press else 2
+        ctypes.windll.user32.keybd_event(int(key[1:-1]), 0, key_up_flag, 0)
+        return
+    mapped_key = KEY_MAP.get(key, key.split('.')[-1]) if key.startswith('Key.') else key
+    if press:
+        pyautogui.keyDown(mapped_key)
+    else:
+        pyautogui.keyUp(mapped_key)
+
+
 def release_modifier_keys():
     """Release modifiers even when the mouse is currently in the failsafe corner."""
     failsafe_was_enabled = pyautogui.FAILSAFE
@@ -183,14 +209,13 @@ def release_modifier_keys():
         pyautogui.FAILSAFE = failsafe_was_enabled
 
 
-def replay_action_list(actions, speed=1.0, max_delay=5.0, default_delay=0.05,
+def replay_action_list(actions, speed=1.0, interval=0.02,
                        stop_event=None, progress_callback=None, countdown=True):
     """Replay validated actions and return 'finished', 'stopped', or 'failsafe'."""
     if not math.isfinite(speed) or speed <= 0:
         raise ValueError('Speed must be greater than zero.')
-    if (not math.isfinite(max_delay) or not math.isfinite(default_delay) or
-            max_delay < 0 or default_delay < 0):
-        raise ValueError('Delay values cannot be negative.')
+    if not math.isfinite(interval) or interval < 0:
+        raise ValueError('Interval cannot be negative.')
 
     try:
         if countdown:
@@ -201,21 +226,13 @@ def replay_action_list(actions, speed=1.0, max_delay=5.0, default_delay=0.05,
                 if interruptible_wait(1, stop_event):
                     return 'stopped'
 
-        previous_time = None
         for index, action in enumerate(actions, start=1):
             if stop_event is not None and stop_event.is_set():
                 return 'stopped'
             pyautogui.failSafeCheck()
 
-            this_time = action.get('time')
-            if this_time is not None and previous_time is not None:
-                gap = max(0.0, min((this_time - previous_time) / speed, max_delay))
-                if interruptible_wait(gap, stop_event):
-                    return 'stopped'
-            elif index > 1 and interruptible_wait(default_delay, stop_event):
+            if index > 1 and interruptible_wait(interval, stop_event):
                 return 'stopped'
-            if this_time is not None:
-                previous_time = this_time
 
             if progress_callback:
                 progress_callback(index, len(actions), action_description(action))
@@ -241,12 +258,12 @@ def replay_action_list(actions, speed=1.0, max_delay=5.0, default_delay=0.05,
                 pyautogui.moveTo(action['x1'], action['y1'], duration=0.15)
                 pyautogui.dragTo(action['x2'], action['y2'], duration=0.3, button=button)
             elif action_type in ('key_press', 'key_release'):
-                key = action['key']
-                mapped_key = KEY_MAP.get(key, key.split('.')[-1]) if key.startswith('Key.') else key
-                if action_type == 'key_press':
-                    pyautogui.keyDown(mapped_key)
-                else:
-                    pyautogui.keyUp(mapped_key)
+                send_key(action['key'], action_type == 'key_press')
+            elif action_type == 'hotkey':
+                for key in action['keys']:
+                    send_key(key, True)
+                for key in reversed(action['keys']):
+                    send_key(key, False)
             # Comment actions intentionally perform no operation.
 
         return 'finished'
@@ -256,8 +273,7 @@ def replay_action_list(actions, speed=1.0, max_delay=5.0, default_delay=0.05,
         release_modifier_keys()
 
 
-def replay_actions(file_path='recorded_actions.json', speed=1.0, max_delay=5.0,
-                   default_delay=0.05):
+def replay_actions(file_path='recorded_actions.json', speed=1.0, interval=0.02):
     """Load an action file and replay it from the command line."""
     actions = load_actions(file_path)
 
@@ -270,8 +286,7 @@ def replay_actions(file_path='recorded_actions.json', speed=1.0, max_delay=5.0,
     result = replay_action_list(
         actions,
         speed=speed,
-        max_delay=max_delay,
-        default_delay=default_delay,
+        interval=interval,
         progress_callback=show_progress,
     )
     if result == 'finished':
@@ -309,14 +324,11 @@ class ReplayerGui:
         settings = ttk.Frame(main)
         settings.grid(row=1, column=0, columnspan=3, sticky='w', pady=(12, 0))
         self.speed = tk.StringVar(value='1.5')
-        self.max_delay = tk.StringVar(value='5.0')
-        self.default_delay = tk.StringVar(value='0.05')
+        self.interval = tk.StringVar(value='0.02')
         ttk.Label(settings, text='Speed:').grid(row=0, column=0)
         ttk.Entry(settings, textvariable=self.speed, width=7).grid(row=0, column=1, padx=(4, 14))
-        ttk.Label(settings, text='Max delay:').grid(row=0, column=2)
-        ttk.Entry(settings, textvariable=self.max_delay, width=7).grid(row=0, column=3, padx=(4, 14))
-        ttk.Label(settings, text='Default delay:').grid(row=0, column=4)
-        ttk.Entry(settings, textvariable=self.default_delay, width=7).grid(row=0, column=5, padx=(4, 0))
+        ttk.Label(settings, text='Interval:').grid(row=0, column=2)
+        ttk.Entry(settings, textvariable=self.interval, width=7).grid(row=0, column=3, padx=(4, 0))
 
         self.progress = ttk.Progressbar(main, mode='determinate')
         self.progress.grid(row=2, column=0, columnspan=3, sticky='ew', pady=(14, 4))
@@ -363,17 +375,15 @@ class ReplayerGui:
     def read_settings(self):
         try:
             speed = float(self.speed.get())
-            max_delay = float(self.max_delay.get())
-            default_delay = float(self.default_delay.get())
+            interval = float(self.interval.get())
         except ValueError as error:
-            raise ValueError('Speed and delay settings must be numbers.') from error
+            raise ValueError('Speed and interval settings must be numbers.') from error
 
         if not math.isfinite(speed) or speed <= 0:
             raise ValueError('Speed must be greater than zero.')
-        if (not math.isfinite(max_delay) or not math.isfinite(default_delay) or
-                max_delay < 0 or default_delay < 0):
-            raise ValueError('Delay settings cannot be negative.')
-        return speed, max_delay, default_delay
+        if not math.isfinite(interval) or interval < 0:
+            raise ValueError('Interval cannot be negative.')
+        return speed, interval
 
     def play(self):
         if self.worker is not None and self.worker.is_alive():
@@ -381,7 +391,7 @@ class ReplayerGui:
 
         try:
             actions = load_actions(self.file_path.get())
-            speed, max_delay, default_delay = self.read_settings()
+            speed, interval = self.read_settings()
         except ValueError as error:
             messagebox.showerror('Cannot start replay', str(error))
             return
@@ -393,18 +403,17 @@ class ReplayerGui:
         self.status.set('Preparing replay...')
         self.worker = threading.Thread(
             target=self.run_replay,
-            args=(actions, speed, max_delay, default_delay),
+            args=(actions, speed, interval),
             daemon=True,
         )
         self.worker.start()
 
-    def run_replay(self, actions, speed, max_delay, default_delay):
+    def run_replay(self, actions, speed, interval):
         try:
             result = replay_action_list(
                 actions,
                 speed=speed,
-                max_delay=max_delay,
-                default_delay=default_delay,
+                interval=interval,
                 stop_event=self.stop_event,
                 progress_callback=lambda index, total, text: self.messages.put(
                     ('progress', index, total, text)
@@ -475,13 +484,11 @@ def run_cli(arguments):
                         help='Path to the actions JSON file (default: recorded_actions.json)')
     parser.add_argument('--speed', type=float, default=1.5,
                         help='Playback speed multiplier (default: 1.5).')
-    parser.add_argument('--max-delay', type=float, default=5.0,
-                        help='Maximum reproduced delay in seconds (default: 5.0).')
-    parser.add_argument('--default-delay', type=float, default=0.05,
-                        help='Delay for files without timestamps (default: 0.05).')
+    parser.add_argument('--interval', type=float, default=0.02,
+                        help='Seconds to wait between actions (default: 0.02).')
     args = parser.parse_args(arguments)
     try:
-        replay_actions(args.file, args.speed, args.max_delay, args.default_delay)
+        replay_actions(args.file, args.speed, args.interval)
     except ValueError as error:
         parser.error(str(error))
 
